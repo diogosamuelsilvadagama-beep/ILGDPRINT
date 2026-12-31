@@ -36,6 +36,11 @@ export default function App() {
   const [storeName, setStoreName] = useState('')
   const [storeDescription, setStoreDescription] = useState('')
   const [contactEmail, setContactEmail] = useState('')
+  const [productName, setProductName] = useState('')
+  const [productPrice, setProductPrice] = useState('')
+  const [productDescription, setProductDescription] = useState('')
+  const [productCategory, setProductCategory] = useState('Geral')
+  const [productStock, setProductStock] = useState('1')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -110,6 +115,35 @@ export default function App() {
     }
   }
 
+  async function publishProduct(event: FormEvent) {
+    event.preventDefault()
+    if (!session?.user || !productName.trim() || Number(productPrice) <= 0) return
+    setBusy(true)
+    setMessage('')
+    const { error } = await supabase.from('products').insert({
+      name: productName.trim(),
+      price: Number(productPrice),
+      description: productDescription.trim(),
+      category: productCategory.trim() || 'Geral',
+      stock: Math.max(0, Number(productStock) || 0),
+      seller_id: session.user.id,
+      active: true,
+    })
+    setBusy(false)
+    if (error) setMessage(error.message)
+    else {
+      setProductName('')
+      setProductPrice('')
+      setProductDescription('')
+      setProductStock('1')
+      setMessage('Produto publicado na loja.')
+      const { data } = await supabase.from('products')
+        .select('id,name,description,category,emoji,price,stock,city')
+        .eq('active', true).order('created_at', { ascending: false })
+      setProducts((data ?? []) as Product[])
+    }
+  }
+
   async function logout() {
     await supabase.auth.signOut()
     setPage('home')
@@ -165,7 +199,7 @@ export default function App() {
         {page === 'seller' && <>
           <span className="eyebrow">ÁREA DO VENDEDOR</span><h1 className="page-title">Venda com a gente</h1>
           <section className="panel">
-            {application ? <><div className="status-pill">{application.status === 'approved' ? 'Aprovada' : application.status === 'rejected' ? 'Não aprovada' : 'Em análise'}</div><h2>{application.store_name}</h2><p className="muted">{application.status === 'pending' ? 'Sua solicitação foi recebida e aguarda análise.' : application.status === 'approved' ? 'Sua loja foi aprovada.' : 'Você pode entrar em contato com o suporte para saber mais.'}</p></> :
+            {application ? <><div className="status-pill">{application.status === 'approved' ? 'Aprovada' : application.status === 'rejected' ? 'Não aprovada' : 'Em análise'}</div><h2>{application.store_name}</h2><p className="muted">{application.status === 'pending' ? 'Sua solicitação foi recebida e aguarda análise.' : application.status === 'approved' ? 'Sua loja foi aprovada.' : 'Você pode entrar em contato com o suporte para saber mais.'}</p>{application.status === 'approved' && <><h2 className="seller-form-title">Publicar produto</h2><form className="form-stack" onSubmit={publishProduct}><label>Nome do produto<input value={productName} onChange={e => setProductName(e.target.value)} required /></label><label>Preço (R$)<input type="number" min="0.01" step="0.01" value={productPrice} onChange={e => setProductPrice(e.target.value)} required /></label><label>Categoria<input value={productCategory} onChange={e => setProductCategory(e.target.value)} /></label><label>Quantidade disponível<input type="number" min="0" value={productStock} onChange={e => setProductStock(e.target.value)} /></label><label>Descrição<textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} /></label><button className="primary-btn" disabled={busy}>{busy ? 'Publicando...' : 'Publicar na loja'}</button></form></>}</> :
               <><h2>Solicite sua loja</h2><p className="muted">Preencha os dados para enviar sua solicitação à equipe.</p>
                 <form className="form-stack" onSubmit={submitSeller}>
                   <label>Nome da loja<input value={storeName} onChange={e => setStoreName(e.target.value)} minLength={2} maxLength={80} required /></label>
