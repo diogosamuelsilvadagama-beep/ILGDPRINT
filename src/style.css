@@ -77,3 +77,30 @@ button{cursor:pointer}
 .nav-item.active{color:#7046d2}
 @media(min-width:700px){.product-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.product-art{height:140px}.content{padding-top:34px}.hero{padding:42px}.seller-banner{padding:28px}}
 @media(max-width:420px){.auth-card{padding:25px 21px}.seller-banner{align-items:flex-start;flex-direction:column}.hero{padding:25px 21px}.product-info{padding:11px}.product-art{height:100px}}
+
+.admin-nav{grid-template-columns:repeat(5,1fr)}
+.admin-panel{width:min(100%,900px);margin:0 auto}
+.admin-panel>.muted{margin-bottom:22px}
+.admin-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:20px 0 28px}
+.admin-stats article{background:#fff;border:1px solid #eeeaf3;border-radius:15px;padding:15px;min-width:0}
+.admin-stats span{display:block;color:#8b8297;font-size:10px;line-height:1.35}
+.admin-stats strong{display:block;color:#5f3bb3;font:800 25px Manrope,sans-serif;margin-top:7px}
+.admin-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:25px 0 12px}
+.admin-section-head h2{font:800 18px Manrope,sans-serif;margin:0}
+.admin-refresh{width:auto;margin:0;padding:9px 12px;font-size:11px}
+.admin-list{display:grid;gap:10px}
+.admin-item{background:#fff;border:1px solid #eeeaf3;border-radius:15px;padding:16px}
+.admin-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.admin-item h3{font-size:14px;margin:0 0 5px;color:#302640}
+.admin-item p{font-size:11px;color:#8b8297;margin:0;line-height:1.5}
+.admin-description{margin-top:12px!important}
+.admin-status{border-radius:30px;padding:6px 9px;font-size:9px;font-weight:800;white-space:nowrap}
+.admin-status.pending{background:#fff4df;color:#96600c}
+.admin-status.approved{background:#e9f7ee;color:#277345}
+.admin-status.rejected{background:#fbebeb;color:#a23d45}
+.admin-actions{display:flex;gap:9px;margin-top:14px}
+.admin-actions button{width:auto;margin:0;padding:10px 12px;font-size:11px}
+.admin-error{background:#fff0f0;color:#a43c43}
+.admin-product{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.admin-product button{width:auto;margin:0;padding:9px 11px;font-size:10px;white-space:nowrap}
+@media(max-width:420px){.admin-stats{gap:6px}.admin-stats article{padding:11px}.admin-stats span{font-size:9px}.admin-stats strong{font-size:21px}.admin-item-top{flex-direction:column}.admin-actions{flex-wrap:wrap}.admin-product{align-items:flex-start;flex-direction:column}.admin-product button{width:100%}}
