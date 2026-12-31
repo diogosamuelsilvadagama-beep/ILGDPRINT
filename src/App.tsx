@@ -156,7 +156,7 @@ export default function App() {
       setProductStock('1')
       setMessage('Produto publicado na loja.')
       const { data } = await supabase.from('products')
-        .select('id,name,description,category,emoji,price,stock,city')
+        .select('id,name,description,category,emoji,price,stock,city,seller_id')
         .eq('active', true).order('created_at', { ascending: false })
       setProducts((data ?? []) as Product[])
     }
