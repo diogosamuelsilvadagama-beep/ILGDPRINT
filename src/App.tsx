@@ -12,14 +12,17 @@ type Product = {
   price: number
   stock: number
   city: string | null
+  seller_id: string
 }
+
+type CartItem = { product: Product; quantity: number }
 
 type SellerApplication = {
   status: 'pending' | 'approved' | 'rejected'
   store_name: string
 }
 
-type Page = 'home' | 'shop' | 'seller' | 'account' | 'admin'
+type Page = 'home' | 'shop' | 'cart' | 'seller' | 'account' | 'admin'
 
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -33,6 +36,9 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [products, setProducts] = useState<Product[]>([])
+  const [cart, setCart] = useState<CartItem[]>([])
+  const [customerName, setCustomerName] = useState('')
+  const [deliveryAddress, setDeliveryAddress] = useState('')
   const [application, setApplication] = useState<SellerApplication | null>(null)
   const [storeName, setStoreName] = useState('')
   const [storeDescription, setStoreDescription] = useState('')
@@ -59,7 +65,7 @@ export default function App() {
   useEffect(() => {
     async function loadProducts() {
       const { data } = await supabase.from('products')
-        .select('id,name,description,category,emoji,price,stock,city')
+        .select('id,name,description,category,emoji,price,stock,city,seller_id')
         .eq('active', true).order('created_at', { ascending: false })
       setProducts((data ?? []) as Product[])
     }
@@ -156,6 +162,48 @@ export default function App() {
     }
   }
 
+  function addToCart(product: Product) {
+    if (cart.length && cart[0].product.seller_id !== product.seller_id) {
+      setMessage('Finalize um pedido por loja. Conclua ou esvazie o carrinho antes de escolher outro vendedor.')
+      setPage('cart')
+      return
+    }
+    setCart(current => {
+      const existing = current.find(item => item.product.id === product.id)
+      if (existing) {
+        if (existing.quantity >= product.stock) {
+          setMessage('Você já adicionou todo o estoque disponível deste produto.')
+          return current
+        }
+        return current.map(item => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
+      }
+      if (product.stock < 1) {
+        setMessage('Este produto está sem estoque.')
+        return current
+      }
+      return [...current, { product, quantity: 1 }]
+    })
+    setMessage('Produto adicionado ao carrinho.')
+  }
+
+  async function checkout(event: FormEvent) {
+    event.preventDefault()
+    if (!cart.length) return
+    setBusy(true)
+    setMessage('')
+    const { data, error } = await supabase.rpc('place_store_order', {
+      p_customer_name: customerName.trim(),
+      p_delivery_address: deliveryAddress.trim(),
+      p_items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })),
+    })
+    setBusy(false)
+    if (error) setMessage(error.message)
+    else {
+      setCart([])
+      setMessage(`Pedido #${data} registrado com sucesso!`)
+    }
+  }
+
   async function logout() {
     await supabase.auth.signOut()
     setPage('home')
@@ -201,12 +249,34 @@ export default function App() {
             <button className="light-btn" onClick={() => setPage('shop')}>Explorar loja <span>→</span></button>
           </section>
           <section className="section-heading"><div><span className="eyebrow">VITRINE</span><h2>Produtos recentes</h2></div><button className="text-btn" onClick={() => setPage('shop')}>Ver todos →</button></section>
-          <ProductGrid products={products.slice(0, 4)} />
+          <ProductGrid products={products.slice(0, 4)} onAdd={addToCart} />
           <section className="seller-banner"><div><span className="eyebrow">VENDA NA ILGDPRINT</span><h2>Tenha sua própria vitrine.</h2><p>Solicite seu espaço de vendedor.</p></div><button className="primary-btn compact" onClick={() => setPage('seller')}>Quero vender</button></section>
         </>}
         {page === 'shop' && <>
           <span className="eyebrow">DESCUBRA</span><h1 className="page-title">Nossa loja</h1><p className="muted">Produtos disponíveis na ILGDPRINT.</p>
-          <ProductGrid products={products} />
+          <ProductGrid products={products} onAdd={addToCart} />
+        </>}
+        {page === 'cart' && <>
+          <span className="eyebrow">SEU PEDIDO</span><h1 className="page-title">Carrinho</h1>
+          {cart.length === 0 ? <section className="panel"><h2>Seu carrinho está vazio</h2><p className="muted">Adicione produtos da loja para montar seu pedido.</p><button className="primary-btn" onClick={() => setPage('shop')}>Explorar produtos</button></section> :
+            <section className="panel cart-panel">
+              {cart.map(item => <article className="cart-item" key={item.product.id}>
+                <div><strong>{item.product.name}</strong><small>{money(Number(item.product.price))} cada · Estoque: {item.product.stock}</small></div>
+                <div className="cart-controls">
+                  <button type="button" onClick={() => setCart(current => current.map(row => row.product.id === item.product.id ? { ...row, quantity: Math.max(1, row.quantity - 1) } : row))}>−</button>
+                  <span>{item.quantity}</span>
+                  <button type="button" disabled={item.quantity >= item.product.stock} onClick={() => setCart(current => current.map(row => row.product.id === item.product.id ? { ...row, quantity: Math.min(row.product.stock, row.quantity + 1) } : row))}>+</button>
+                  <button type="button" className="remove-item" onClick={() => setCart(current => current.filter(row => row.product.id !== item.product.id))}>Remover</button>
+                </div>
+              </article>)}
+              <div className="cart-total"><span>Total</span><strong>{money(cart.reduce((sum, item) => sum + Number(item.product.price) * item.quantity, 0))}</strong></div>
+              <form className="form-stack" onSubmit={checkout}>
+                <label>Nome para o pedido<input value={customerName} onChange={e => setCustomerName(e.target.value)} minLength={2} required /></label>
+                <label>Endereço de entrega<textarea value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} minLength={8} required placeholder="Informe o endereço completo para entrega." /></label>
+                <button className="primary-btn" disabled={busy}>{busy ? 'Registrando pedido...' : 'Confirmar pedido'}</button>
+              </form>
+            </section>}
+          {message && <p className="notice">{message}</p>}
         </>}
         {page === 'seller' && <>
           <span className="eyebrow">ÁREA DO VENDEDOR</span><h1 className="page-title">Venda com a gente</h1>
@@ -232,6 +302,7 @@ export default function App() {
       <nav className={isAdmin ? 'bottom-nav admin-nav' : 'bottom-nav'}>
         <NavButton active={page === 'home'} label="Início" icon="⌂" onClick={() => setPage('home')} />
         <NavButton active={page === 'shop'} label="Loja" icon="▦" onClick={() => setPage('shop')} />
+        <NavButton active={page === 'cart'} label={cart.length ? `Carrinho · ${cart.length}` : 'Carrinho'} icon="🛒" onClick={() => setPage('cart')} />
         <NavButton active={page === 'seller'} label="Vender" icon="＋" onClick={() => setPage('seller')} />
         <NavButton active={page === 'account'} label="Conta" icon="◯" onClick={() => setPage('account')} />
         {isAdmin && <NavButton active={page === 'admin'} label="Admin" icon="⚙" onClick={() => setPage('admin')} />}
@@ -317,9 +388,9 @@ function AdminPanel() {
   </section>
 }
 
-function ProductGrid({ products }: { products: Product[] }) {
+function ProductGrid({ products, onAdd }: { products: Product[]; onAdd: (product: Product) => void }) {
   if (!products.length) return <div className="empty-state"><span>▧</span><h3>A vitrine está começando</h3><p>Quando houver produtos ativos, eles aparecerão aqui.</p></div>
-  return <div className="product-grid">{products.map(product => <article className="product-card" key={product.id}><div className="product-art">{product.emoji || '🛍️'}</div><div className="product-info"><span className="category">{product.category || 'Geral'}</span><h3>{product.name}</h3><p>{product.description || 'Confira este produto na ILGDPRINT.'}</p><strong>{money(Number(product.price))}</strong>{product.city && <small>{product.city}</small>}</div></article>)}</div>
+  return <div className="product-grid">{products.map(product => <article className="product-card" key={product.id}><div className="product-art">{product.emoji || '🛍️'}</div><div className="product-info"><span className="category">{product.category || 'Geral'}</span><h3>{product.name}</h3><p>{product.description || 'Confira este produto na ILGDPRINT.'}</p><strong>{money(Number(product.price))}</strong>{product.city && <small>{product.city}</small>}<button className="add-cart-btn" disabled={product.stock < 1} onClick={() => onAdd(product)}>{product.stock > 0 ? 'Adicionar ao carrinho' : 'Sem estoque'}</button></div></article>)}</div>
 }
 
 function NavButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: string; onClick: () => void }) {
