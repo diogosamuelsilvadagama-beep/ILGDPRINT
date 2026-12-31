@@ -11,6 +11,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
     steps:
       - name: Baixar projeto
@@ -28,7 +33,7 @@ jobs:
           java-version: 21
 
       - name: Instalar dependências
-        run: npm install
+        run: npm ci
 
       - name: Compilar projeto
         run: npm run build
@@ -38,14 +43,64 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Gerar APK
+      - name: Gerar APK de teste
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Guardar APK
+      - name: Guardar APK de teste
         uses: actions/upload-artifact@v4
         with:
-          name: ILGDPRINT-Android
+          name: ILGDPRINT-Android-Teste
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Configurar assinatura de publicação
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release-key.jks
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+          marker = "buildTypes {"
+          if marker not in s:
+              raise SystemExit("Bloco buildTypes não encontrado; assinatura não foi configurada.")
+          signing = """signingConfigs {
+                  release {
+                      storeFile file("release-key.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+
+              """
+          s = s.replace(marker, signing + marker, 1)
+          start = s.index(marker)
+          release = s.find("release {", start)
+          if release < 0:
+              raise SystemExit("Bloco release não encontrado.")
+          brace = s.find("{", release) + 1
+          s = s[:brace] + "\n            signingConfig signingConfigs.release" + s[brace:]
+          p.write_text(s)
+          PY
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ env.ANDROID_KEY_PASSWORD }}
+
+      - name: Gerar Android App Bundle assinado
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          cd android
+          ./gradlew bundleRelease
+
+      - name: Guardar pacote para Play Store
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ILGDPRINT-Play-Store-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
