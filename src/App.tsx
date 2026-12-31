@@ -19,13 +19,14 @@ type SellerApplication = {
   store_name: string
 }
 
-type Page = 'home' | 'shop' | 'seller' | 'account'
+type Page = 'home' | 'shop' | 'seller' | 'account' | 'admin'
 
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [checkingSession, setCheckingSession] = useState(true)
+  const [isAdmin, setIsAdmin] = useState(false)
   const [page, setPage] = useState<Page>('home')
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
@@ -64,6 +65,17 @@ export default function App() {
     }
     void loadProducts()
   }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadRole() {
+      if (!session?.user) { setIsAdmin(false); return }
+      const { data } = await supabase.from('profiles').select('role').eq('user_id', session.user.id).maybeSingle()
+      if (active) setIsAdmin(data?.role === 'admin')
+    }
+    void loadRole()
+    return () => { active = false }
+  }, [session])
 
   useEffect(() => {
     async function loadApplication() {
@@ -211,19 +223,98 @@ export default function App() {
             {message && <p className="notice">{message}</p>}
           </section>
         </>}
+        {page === 'admin' && isAdmin && <AdminPanel />}
         {page === 'account' && <>
           <span className="eyebrow">SUA CONTA</span><h1 className="page-title">Meu perfil</h1>
           <section className="panel account-panel"><div className="avatar">{session.user.email?.slice(0, 1).toUpperCase()}</div><h2>{session.user.user_metadata?.display_name || 'Olá!'}</h2><p className="muted">{session.user.email}</p><div className="account-row"><span>Área de vendedor</span><strong>{application ? application.status === 'approved' ? 'Aprovada' : 'Em análise' : 'Ainda não solicitada'}</strong></div><button className="outline-btn" onClick={() => setPage('seller')}>Acessar área de vendedor</button><button className="danger-btn" onClick={logout}>Sair da conta</button></section>
         </>}
       </main>
-      <nav className="bottom-nav">
+      <nav className={isAdmin ? 'bottom-nav admin-nav' : 'bottom-nav'}>
         <NavButton active={page === 'home'} label="Início" icon="⌂" onClick={() => setPage('home')} />
         <NavButton active={page === 'shop'} label="Loja" icon="▦" onClick={() => setPage('shop')} />
         <NavButton active={page === 'seller'} label="Vender" icon="＋" onClick={() => setPage('seller')} />
         <NavButton active={page === 'account'} label="Conta" icon="◯" onClick={() => setPage('account')} />
+        {isAdmin && <NavButton active={page === 'admin'} label="Admin" icon="⚙" onClick={() => setPage('admin')} />}
       </nav>
     </div>
   )
+}
+
+
+type AdminApplication = { id: string; user_id: string; store_name: string; description: string; contact_email: string; status: 'pending' | 'approved' | 'rejected'; created_at: string }
+type AdminProduct = { id: number; name: string; price: number; active: boolean; stock: number; seller_id: string }
+
+function AdminPanel() {
+  const [applications, setApplications] = useState<AdminApplication[]>([])
+  const [adminProducts, setAdminProducts] = useState<AdminProduct[]>([])
+  const [userCount, setUserCount] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  async function refresh() {
+    setLoading(true)
+    setError('')
+    const [apps, items, people] = await Promise.all([
+      supabase.from('seller_applications').select('id,user_id,store_name,description,contact_email,status,created_at').order('created_at', { ascending: false }),
+      supabase.from('products').select('id,name,price,active,stock,seller_id').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('user_id,role')
+    ])
+    const failure = apps.error || items.error || people.error
+    if (failure) setError(failure.message)
+    else {
+      setApplications((apps.data ?? []) as AdminApplication[])
+      setAdminProducts((items.data ?? []) as AdminProduct[])
+      setUserCount(people.data?.length ?? 0)
+    }
+    setLoading(false)
+  }
+
+  useEffect(() => { void refresh() }, [])
+
+  async function review(app: AdminApplication, status: 'approved' | 'rejected') {
+    setNotice('')
+    const { error: updateError } = await supabase.from('seller_applications').update({
+      status, reviewed_by: (await supabase.auth.getUser()).data.user?.id, reviewed_at: new Date().toISOString()
+    }).eq('id', app.id)
+    if (updateError) setError(updateError.message)
+    else { setNotice(status === 'approved' ? 'Vendedor aprovado.' : 'Solicitação recusada.'); await refresh() }
+  }
+
+  async function toggleProduct(product: AdminProduct) {
+    const { error: updateError } = await supabase.from('products').update({ active: !product.active }).eq('id', product.id)
+    if (updateError) setError(updateError.message)
+    else await refresh()
+  }
+
+  const pending = applications.filter(item => item.status === 'pending').length
+  const activeProducts = adminProducts.filter(item => item.active).length
+
+  return <section className="admin-panel">
+    <span className="eyebrow">CONTROLE DA PLATAFORMA</span>
+    <h1 className="page-title">Painel administrativo</h1>
+    <p className="muted">Gerencie solicitações de vendedores e produtos da ILGDPRINT.</p>
+    <div className="admin-stats">
+      <article><span>Usuários</span><strong>{userCount}</strong></article>
+      <article><span>Vendedores pendentes</span><strong>{pending}</strong></article>
+      <article><span>Produtos ativos</span><strong>{activeProducts}</strong></article>
+    </div>
+    {notice && <p className="notice">{notice}</p>}
+    {error && <p className="notice admin-error">{error}</p>}
+    <div className="admin-section-head"><h2>Solicitações de vendedores</h2><button className="outline-btn admin-refresh" onClick={() => void refresh()}>Atualizar</button></div>
+    {loading ? <p className="muted">Carregando painel...</p> : applications.length === 0 ? <div className="empty-state"><h3>Nenhuma solicitação</h3><p>Novas solicitações aparecerão aqui.</p></div> :
+      <div className="admin-list">{applications.map(app => <article className="admin-item" key={app.id}>
+        <div className="admin-item-top"><div><h3>{app.store_name}</h3><p>{app.contact_email || 'Sem e-mail de contato'}</p></div><span className={'admin-status ' + app.status}>{app.status === 'pending' ? 'Pendente' : app.status === 'approved' ? 'Aprovada' : 'Recusada'}</span></div>
+        {app.description && <p className="admin-description">{app.description}</p>}
+        {app.status === 'pending' && <div className="admin-actions"><button className="primary-btn" onClick={() => void review(app, 'approved')}>Aprovar vendedor</button><button className="outline-btn" onClick={() => void review(app, 'rejected')}>Recusar</button></div>}
+      </article>)}</div>}
+    <div className="admin-section-head"><h2>Produtos cadastrados</h2></div>
+    {!loading && adminProducts.length === 0 ? <div className="empty-state"><h3>Nenhum produto cadastrado</h3></div> :
+      <div className="admin-list">{adminProducts.map(product => <article className="admin-item admin-product" key={product.id}>
+        <div><h3>{product.name}</h3><p>{money(Number(product.price))} · Estoque: {product.stock}</p></div>
+        <button className={product.active ? 'outline-btn' : 'primary-btn'} onClick={() => void toggleProduct(product)}>{product.active ? 'Ocultar da loja' : 'Ativar na loja'}</button>
+      </article>)}</div>}
+  </section>
 }
 
 function ProductGrid({ products }: { products: Product[] }) {
